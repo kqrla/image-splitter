@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Image Splitter</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0e0e0e;
+      --surface: #1a1a1a;
+      --surface-hover: #242424;
+      --border: #2a2a2a;
+      --text: #e8e8e8;
+      --text-secondary: #888;
+      --accent: #5b5bf7;
+      --accent-hover: #6e6eff;
+      --danger: #e55;
+      --radius: 10px;
+      --radius-sm: 6px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .subtitle {
+      color: var(--text-secondary);
+      font-size: 14px;
+      margin-bottom: 32px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--accent);
+      background: rgba(91, 91, 247, 0.05);
+    }
+
+    .drop-zone p { color: var(--text-secondary); font-size: 14px; margin-top: 8px; }
+    .drop-zone .icon { font-size: 36px; margin-bottom: 8px; }
+
+    .drop-zone input[type="file"] { display: none; }
+
+    .preview-container {
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .preview-container.visible { display: flex; }
+
+    .preview-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .preview-header .filename {
+      font-size: 14px;
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .preview-img-wrapper {
+      background: repeating-conic-gradient(#222 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      max-height: 300px;
+    }
+
+    .preview-img-wrapper img {
+      max-width: 100%;
+      max-height: 300px;
+      object-fit: contain;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: end;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 120px;
+    }
+
+    .control-group label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .mode-toggle {
+      display: flex;
+      background: var(--bg);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .mode-toggle button {
+      flex: 1;
+      padding: 8px 16px;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      white-space: nowrap;
+    }
+
+    .mode-toggle button.active {
+      background: var(--accent);
+      color: white;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+    }
+
+    .range-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .range-row input[type="range"] { flex: 1; }
+
+    .range-value {
+      font-size: 13px;
+      color: var(--text);
+      min-width: 24px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .btn {
+      padding: 10px 24px;
+      border: none;
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-secondary {
+      background: var(--surface-hover);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover { background: #2e2e2e; }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid var(--danger);
+    }
+
+    .actions-row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .status {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-left: auto;
+    }
+
+    .results {
+      display: none;
+    }
+
+    .results.visible { display: block; }
+
+    .results-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .results-header h2 { font-size: 18px; font-weight: 500; }
+
+    .results-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 12px;
+    }
+
+    .result-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      transition: border-color 0.15s;
+    }
+
+    .result-card:hover { border-color: var(--accent); }
+
+    .result-card .thumb {
+      background: repeating-conic-gradient(#222 0% 25%, #1a1a1a 0% 50%) 50% / 16px 16px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 140px;
+    }
+
+    .result-card .thumb img {
+      max-width: 100%;
+      max-height: 140px;
+      object-fit: contain;
+    }
+
+    .result-card .info {
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid var(--border);
+    }
+
+    .result-card .info .name {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .result-card .info .download-btn {
+      font-size: 12px;
+      color: var(--accent);
+      text-decoration: none;
+      cursor: pointer;
+      background: none;
+      border: none;
+      font-weight: 500;
+    }
+
+    .result-card .info .download-btn:hover { text-decoration: underline; }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 600px) {
+      body { padding: 20px 12px; }
+      .controls { flex-direction: column; }
+      .control-group { width: 100%; }
+      .results-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <h1>Image Splitter</h1>
+  <p class="subtitle">Auto-detect separate assets in an image or split by grid</p>
+
+  <div class="app">
+    <div class="card">
+      <div class="drop-zone" id="dropZone">
+        <div class="icon">&#128444;</div>
+        <strong>Drop an image here or click to upload</strong>
+        <p>PNG, JPG, WebP supported</p>
+        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp">
+      </div>
+
+      <div class="preview-container" id="previewContainer">
+        <div class="preview-header">
+          <span class="filename" id="fileName"></span>
+          <button class="btn btn-danger" id="removeBtn" style="padding:6px 12px;font-size:12px;">Remove</button>
+        </div>
+        <div class="preview-img-wrapper">
+          <img id="previewImg" alt="Preview">
+        </div>
+
+        <div class="controls">
+          <div class="control-group">
+            <label>Split mode</label>
+            <div class="mode-toggle" id="modeToggle">
+              <button class="active" data-mode="auto">Auto-detect</button>
+              <button data-mode="grid">Manual grid</button>
+            </div>
+          </div>
+
+          <div class="control-group" id="colsGroup">
+            <label>Columns</label>
+            <div class="range-row">
+              <input type="range" id="cols" min="1" max="10" step="1" value="2">
+              <span class="range-value" id="colsVal">2</span>
+            </div>
+          </div>
+
+          <div class="control-group" id="rowsGroup">
+            <label>Rows</label>
+            <div class="range-row">
+              <input type="range" id="rows" min="1" max="10" step="1" value="2">
+              <span class="range-value" id="rowsVal">2</span>
+            </div>
+          </div>
+
+          <div class="control-group" id="paddingGroup">
+            <label>Padding (px)</label>
+            <div class="range-row">
+              <input type="range" id="padding" min="0" max="64" step="1" value="8">
+              <span class="range-value" id="paddingVal">8</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button class="btn btn-primary" id="splitBtn">Split image</button>
+          <span class="status" id="statusText"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card results" id="resultsSection">
+      <div class="results-header">
+        <h2 id="resultsTitle">Results</h2>
+        <button class="btn btn-secondary" id="downloadAllBtn" style="padding:6px 16px;font-size:13px;">Download all</button>
+      </div>
+      <div class="results-grid" id="resultsGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    const dropZone = document.getElementById('dropZone')
+    const fileInput = document.getElementById('fileInput')
+    const previewContainer = document.getElementById('previewContainer')
+    const previewImg = document.getElementById('previewImg')
+    const fileNameEl = document.getElementById('fileName')
+    const removeBtn = document.getElementById('removeBtn')
+    const modeToggle = document.getElementById('modeToggle')
+    const colsGroup = document.getElementById('colsGroup')
+    const rowsGroup = document.getElementById('rowsGroup')
+    const paddingGroup = document.getElementById('paddingGroup')
+    const colsInput = document.getElementById('cols')
+    const rowsInput = document.getElementById('rows')
+    const paddingInput = document.getElementById('padding')
+    const colsVal = document.getElementById('colsVal')
+    const rowsVal = document.getElementById('rowsVal')
+    const paddingVal = document.getElementById('paddingVal')
+    const splitBtn = document.getElementById('splitBtn')
+    const statusText = document.getElementById('statusText')
+    const resultsSection = document.getElementById('resultsSection')
+    const resultsGrid = document.getElementById('resultsGrid')
+    const resultsTitle = document.getElementById('resultsTitle')
+    const downloadAllBtn = document.getElementById('downloadAllBtn')
+
+    let currentFile = null
+    let currentImg = null
+    let mode = 'auto'
+    let cropBlobs = []
+
+    dropZone.addEventListener('click', () => fileInput.click())
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover') })
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'))
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault()
+      dropZone.classList.remove('dragover')
+      if (e.dataTransfer.files.length > 0) loadFile(e.dataTransfer.files[0])
+    })
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files.length > 0) loadFile(fileInput.files[0])
+    })
+
+    removeBtn.addEventListener('click', () => {
+      currentFile = null
+      currentImg = null
+      dropZone.style.display = ''
+      previewContainer.classList.remove('visible')
+      resultsSection.classList.remove('visible')
+      fileInput.value = ''
+    })
+
+    function loadFile(file) {
+      if (!file.type.startsWith('image/')) return
+      currentFile = file
+      const url = URL.createObjectURL(file)
+      const img = new Image()
+      img.onload = () => {
+        currentImg = img
+        previewImg.src = url
+        fileNameEl.textContent = file.name + ' (' + img.width + ' × ' + img.height + ')'
+        dropZone.style.display = 'none'
+        previewContainer.classList.add('visible')
+        resultsSection.classList.remove('visible')
+      }
+      img.src = url
+    }
+
+    modeToggle.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        modeToggle.querySelectorAll('button').forEach(b => b.classList.remove('active'))
+        btn.classList.add('active')
+        mode = btn.dataset.mode
+        updateControlVisibility()
+      })
+    })
+
+    function updateControlVisibility() {
+      if (mode === 'grid') {
+        colsGroup.classList.remove('hidden')
+        rowsGroup.classList.remove('hidden')
+        paddingGroup.classList.add('hidden')
+      } else {
+        colsGroup.classList.add('hidden')
+        rowsGroup.classList.add('hidden')
+        paddingGroup.classList.remove('hidden')
+      }
+    }
+    updateControlVisibility()
+
+    colsInput.addEventListener('input', () => { colsVal.textContent = colsInput.value })
+    rowsInput.addEventListener('input', () => { rowsVal.textContent = rowsInput.value })
+    paddingInput.addEventListener('input', () => { paddingVal.textContent = paddingInput.value })
+
+    function findObjects(imageData, padding) {
+      const { data, width, height } = imageData
+      const total = width * height
+      const mask = new Uint8Array(total)
+      for (let i = 0; i < total; i++) {
+        const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2], a = data[i * 4 + 3]
+        if (a > 20 && !(r > 230 && g > 230 && b > 230)) mask[i] = 1
+      }
+
+      const labels = new Int32Array(total).fill(-1)
+      const components = []
+      const queue = new Int32Array(total)
+
+      for (let start = 0; start < total; start++) {
+        if (mask[start] === 0 || labels[start] !== -1) continue
+        const label = components.length
+        let head = 0, tail = 0
+        queue[tail++] = start
+        labels[start] = label
+        let minX = start % width, maxX = minX
+        let minY = Math.floor(start / width), maxY = minY
+        let size = 0
+
+        while (head < tail) {
+          const cur = queue[head++]
+          size++
+          const cx = cur % width
+          const cy = Math.floor(cur / width)
+          if (cx < minX) minX = cx
+          if (cx > maxX) maxX = cx
+          if (cy < minY) minY = cy
+          if (cy > maxY) maxY = cy
+          const neighbors = [cur - 1, cur + 1, cur - width, cur + width]
+          for (const n of neighbors) {
+            if (n >= 0 && n < total && mask[n] === 1 && labels[n] === -1) {
+              labels[n] = label
+              queue[tail++] = n
+            }
+          }
+        }
+        components.push({ minX, minY, maxX, maxY, size })
+      }
+
+      const minSize = total * 0.005
+      return components
+        .filter(c => c.size >= minSize)
+        .map(c => ({
+          x: Math.max(0, c.minX - padding),
+          y: Math.max(0, c.minY - padding),
+          w: Math.min(width - Math.max(0, c.minX - padding), (c.maxX - c.minX + 1) + padding * 2),
+          h: Math.min(height - Math.max(0, c.minY - padding), (c.maxY - c.minY + 1) + padding * 2),
+        }))
+        .sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x))
+    }
+
+    splitBtn.addEventListener('click', async () => {
+      if (!currentImg) return
+      splitBtn.disabled = true
+      statusText.textContent = 'Processing…'
+      cropBlobs = []
+
+      try {
+        const img = currentImg
+        const imgW = img.width
+        const imgH = img.height
+
+        const fullCanvas = document.createElement('canvas')
+        fullCanvas.width = imgW
+        fullCanvas.height = imgH
+        const fullCtx = fullCanvas.getContext('2d')
+        fullCtx.drawImage(img, 0, 0)
+
+        let regions
+
+        if (mode === 'auto') {
+          statusText.textContent = 'Detecting objects…'
+          const maxDim = 512
+          const scale = Math.min(1.0, maxDim / Math.max(imgW, imgH))
+          const sw = Math.max(1, Math.round(imgW * scale))
+          const sh = Math.max(1, Math.round(imgH * scale))
+          const smallCanvas = document.createElement('canvas')
+          smallCanvas.width = sw
+          smallCanvas.height = sh
+          const sCtx = smallCanvas.getContext('2d')
+          sCtx.drawImage(img, 0, 0, sw, sh)
+          const imageData = sCtx.getImageData(0, 0, sw, sh)
+          const padding = Number(paddingInput.value) || 0
+          const scaledPadding = Math.round(padding * scale)
+          const rawRegions = findObjects(imageData, scaledPadding)
+          regions = rawRegions.map(r => ({
+            x: Math.round(r.x / scale),
+            y: Math.round(r.y / scale),
+            w: Math.min(imgW - Math.round(r.x / scale), Math.round(r.w / scale)),
+            h: Math.min(imgH - Math.round(r.y / scale), Math.round(r.h / scale)),
+          })).filter(r => r.w > 0 && r.h > 0)
+        } else {
+          const cols = Number(colsInput.value) || 2
+          const rows = Number(rowsInput.value) || 2
+          const cellW = imgW / cols
+          const cellH = imgH / rows
+          regions = []
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const x = Math.round(c * cellW)
+              const y = Math.round(r * cellH)
+              const w = Math.round((c + 1) * cellW) - x
+              const h = Math.round((r + 1) * cellH) - y
+              regions.push({ x, y, w, h })
+            }
+          }
+        }
+
+        if (regions.length === 0) {
+          statusText.textContent = 'No separate objects found'
+          splitBtn.disabled = false
+          return
+        }
+
+        statusText.textContent = `Cropping ${regions.length} piece${regions.length === 1 ? '' : 's'}…`
+
+        resultsGrid.innerHTML = ''
+        const baseName = (currentFile.name || 'image').replace(/\.[^.]+$/, '')
+
+        for (let i = 0; i < regions.length; i++) {
+          const region = regions[i]
+          const cropCanvas = document.createElement('canvas')
+          cropCanvas.width = Math.max(1, region.w)
+          cropCanvas.height = Math.max(1, region.h)
+          const cropCtx = cropCanvas.getContext('2d')
+          cropCtx.drawImage(fullCanvas, region.x, region.y, region.w, region.h, 0, 0, region.w, region.h)
+
+          const blob = await new Promise(resolve => cropCanvas.toBlob(resolve, 'image/png'))
+          const url = URL.createObjectURL(blob)
+          const pieceName = baseName + '_' + (i + 1) + '.png'
+          cropBlobs.push({ blob, url, name: pieceName })
+
+          const card = document.createElement('div')
+          card.className = 'result-card'
+          card.innerHTML = `
+            <div class="thumb"><img src="${url}" alt="${pieceName}"></div>
+            <div class="info">
+              <span class="name">${pieceName}</span>
+              <button class="download-btn" data-index="${i}">Download</button>
+            </div>
+          `
+          resultsGrid.appendChild(card)
+        }
+
+        resultsTitle.textContent = `Results (${regions.length} piece${regions.length === 1 ? '' : 's'})`
+        resultsSection.classList.add('visible')
+        statusText.textContent = `Split into ${regions.length} piece${regions.length === 1 ? '' : 's'}`
+        resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      } catch (err) {
+        statusText.textContent = 'Error: ' + err.message
+      } finally {
+        splitBtn.disabled = false
+      }
+    })
+
+    resultsGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.download-btn')
+      if (!btn) return
+      const index = Number(btn.dataset.index)
+      const item = cropBlobs[index]
+      if (!item) return
+      const a = document.createElement('a')
+      a.href = item.url
+      a.download = item.name
+      a.click()
+    })
+
+    downloadAllBtn.addEventListener('click', () => {
+      for (const item of cropBlobs) {
+        const a = document.createElement('a')
+        a.href = item.url
+        a.download = item.name
+        a.click()
+      }
+    })
+  </script>
+</body>
+</html>

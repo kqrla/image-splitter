@@ -1,0 +1,15 @@
+{
+  "name": "Image splitter",
+  "id": "2a0a5bd6-37e4-4d06-997a-ffb9129fcefe",
+  "api": "1.0.0",
+  "main": "code.js",
+  "editorType": ["figma"],
+  "isTool": true,
+  "relaunchButtons": [
+    {
+      "command": "2a0a5bd6-37e4-4d06-997a-ffb9129fcefe",
+      "name": "Image splitter"
+    }
+  ],
+  "ui": "ui.html"
+}

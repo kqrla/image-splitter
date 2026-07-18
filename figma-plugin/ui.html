@@ -1,0 +1,312 @@
+<!doctype html>
+<html>
+<head>
+  <script>
+    try {
+      window.localStorage.getItem('x')
+    } catch (e) {
+      const store = new Map()
+      const shim = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)) },
+        removeItem: (k) => { store.delete(k) },
+        clear: () => { store.clear() },
+        key: (i) => Array.from(store.keys())[i] ?? null,
+        get length() { return store.size },
+      }
+      Object.defineProperty(window, 'localStorage', { value: shim, configurable: true })
+    }
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; height: auto; min-height: 0; }
+    #plugin-root { height: auto; }
+    body { display: block; }
+    body > #plugin-root > fig-footer {
+      background-color: var(--figma-color-bg);
+      box-shadow: inset 0 1px 0 0 var(--figma-color-border);
+      border-radius: 0 0 var(--radius-large) var(--radius-large);
+    }
+    dialog.fig-fill-picker-dialog {
+      width: 300px; max-width: 300px; min-width: 300px;
+      max-height: none; height: max-content;
+    }
+    .grid-only { display: none; }
+    .grid-only.visible { display: contents; }
+    .auto-only { display: none; }
+    .auto-only.visible { display: contents; }
+  </style>
+</head>
+<body>
+  <div id="plugin-root">
+    <fig-content>
+      <fig-group name="Settings">
+        <fig-field>
+          <label>Split mode</label>
+          <fig-options id="mode" options="Auto-detect, Manual grid" value="Auto-detect"></fig-options>
+        </fig-field>
+        <span class="grid-only" id="grid-fields">
+          <fig-field>
+            <label>Columns</label>
+            <fig-slider id="cols" type="range" min="1" max="10" step="1" value="2" text></fig-slider>
+          </fig-field>
+          <fig-field>
+            <label>Rows</label>
+            <fig-slider id="rows" type="range" min="1" max="10" step="1" value="2" text></fig-slider>
+          </fig-field>
+        </span>
+        <span class="auto-only" id="auto-fields">
+          <fig-field>
+            <label>Padding</label>
+            <fig-slider id="padding" type="range" min="0" max="64" step="1" units="px" value="8" text></fig-slider>
+          </fig-field>
+        </span>
+      </fig-group>
+    </fig-content>
+    <fig-footer>
+      <label id="status-split">Select a layer</label>
+      <fig-button id="action-split" type="submit" disabled>Split image</fig-button>
+    </fig-footer>
+  </div>
+  <script>
+    let lastReportedHeight = 0
+    let resizeRaf = 0
+
+    function measurePanelHeight() {
+      const root = document.getElementById('plugin-root')
+      if (!root) return 0
+      let h = Math.ceil(root.getBoundingClientRect().height)
+      const openDialog = document.querySelector('dialog.fig-fill-picker-dialog[open]')
+      if (openDialog) h = Math.max(h, Math.ceil(openDialog.getBoundingClientRect().bottom))
+      return h
+    }
+
+    function reportHeight() {
+      const h = measurePanelHeight()
+      if (h && h !== lastReportedHeight) {
+        lastReportedHeight = h
+        parent.postMessage({ pluginMessage: { type: 'resize', height: h } }, '*')
+      }
+    }
+
+    const pluginRoot = document.getElementById('plugin-root')
+    if (pluginRoot && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        if (resizeRaf) cancelAnimationFrame(resizeRaf)
+        resizeRaf = requestAnimationFrame(reportHeight)
+      }).observe(pluginRoot)
+    }
+
+    new MutationObserver(() => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf)
+      resizeRaf = requestAnimationFrame(reportHeight)
+    }).observe(document.body, {
+      childList: true, attributes: true, attributeFilter: ['open', 'class'], subtree: true,
+    })
+
+    function applyModeVisibility(mode) {
+      const gridFields = document.getElementById('grid-fields')
+      const autoFields = document.getElementById('auto-fields')
+      if (mode === 'Manual grid') {
+        gridFields.classList.add('visible')
+        autoFields.classList.remove('visible')
+      } else {
+        gridFields.classList.remove('visible')
+        autoFields.classList.add('visible')
+      }
+    }
+
+    applyModeVisibility(document.getElementById('mode').value || 'Auto-detect')
+
+    document.getElementById('mode').addEventListener('change', (e) => {
+      applyModeVisibility(e.target.value)
+    })
+
+    function setControlValue(id, value) {
+      const input = document.getElementById(id)
+      if (!input) return
+      const next = String(value)
+      input.value = next
+      input.setAttribute('value', next)
+    }
+
+    function setPanelParams(values) {
+      if (typeof values !== 'object' || values === null) return
+      if ('mode' in values) { setControlValue('mode', values.mode); applyModeVisibility(String(values.mode)) }
+      if ('cols' in values) setControlValue('cols', values.cols)
+      if ('rows' in values) setControlValue('rows', values.rows)
+      if ('padding' in values) setControlValue('padding', values.padding)
+    }
+
+    function currentParams() {
+      return {
+        mode: String(document.getElementById('mode').value),
+        cols: Number(document.getElementById('cols').value),
+        rows: Number(document.getElementById('rows').value),
+        padding: Number(document.getElementById('padding').value),
+      }
+    }
+
+    document.getElementById('action-split').addEventListener('click', () => {
+      parent.postMessage({ pluginMessage: { type: 'action', id: 'split', params: currentParams() } }, '*')
+    })
+
+    function bytesToBase64(bytes) {
+      let binary = ''
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
+      return btoa(binary)
+    }
+
+    function findObjects(imageData, padding) {
+      const { data, width, height } = imageData
+      const total = width * height
+      const mask = new Uint8Array(total)
+      for (let i = 0; i < total; i++) {
+        const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2], a = data[i * 4 + 3]
+        if (a > 20 && !(r > 230 && g > 230 && b > 230)) mask[i] = 1
+      }
+
+      const labels = new Int32Array(total).fill(-1)
+      const components = []
+      const queue = new Int32Array(total)
+
+      for (let start = 0; start < total; start++) {
+        if (mask[start] === 0 || labels[start] !== -1) continue
+        const label = components.length
+        let head = 0, tail = 0
+        queue[tail++] = start
+        labels[start] = label
+        let minX = start % width, maxX = minX
+        let minY = Math.floor(start / width), maxY = minY
+        let size = 0
+
+        while (head < tail) {
+          const cur = queue[head++]
+          size++
+          const cx = cur % width
+          const cy = Math.floor(cur / width)
+          if (cx < minX) minX = cx
+          if (cx > maxX) maxX = cx
+          if (cy < minY) minY = cy
+          if (cy > maxY) maxY = cy
+          const neighbors = [cur - 1, cur + 1, cur - width, cur + width]
+          for (const n of neighbors) {
+            if (n >= 0 && n < total && mask[n] === 1 && labels[n] === -1) {
+              labels[n] = label
+              queue[tail++] = n
+            }
+          }
+        }
+        components.push({ minX, minY, maxX, maxY, size })
+      }
+
+      const minSize = total * 0.005
+      return components
+        .filter(c => c.size >= minSize)
+        .map(c => ({
+          x: Math.max(0, c.minX - padding),
+          y: Math.max(0, c.minY - padding),
+          w: Math.min(width - Math.max(0, c.minX - padding), (c.maxX - c.minX + 1) + padding * 2),
+          h: Math.min(height - Math.max(0, c.minY - padding), (c.maxY - c.minY + 1) + padding * 2),
+        }))
+        .sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x))
+    }
+
+    window.addEventListener('message', async (event) => {
+      const msg = event.data && event.data.pluginMessage
+      if (!msg || msg.type !== 'process-image') return
+
+      const { bytes, mode, cols, rows, padding } = msg
+
+      try {
+        const blob = new Blob([new Uint8Array(bytes)], { type: 'image/png' })
+        const url = URL.createObjectURL(blob)
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image()
+          i.onload = () => resolve(i)
+          i.onerror = reject
+          i.src = url
+        })
+        URL.revokeObjectURL(url)
+
+        const imgWidth = img.width
+        const imgHeight = img.height
+
+        const fullCanvas = new OffscreenCanvas(imgWidth, imgHeight)
+        const fullCtx = fullCanvas.getContext('2d')
+        fullCtx.drawImage(img, 0, 0)
+
+        let regions
+
+        if (mode === 'Auto-detect') {
+          const maxDim = 512
+          const scale = Math.min(1.0, maxDim / Math.max(imgWidth, imgHeight))
+          const sw = Math.max(1, Math.round(imgWidth * scale))
+          const sh = Math.max(1, Math.round(imgHeight * scale))
+          const smallCanvas = new OffscreenCanvas(sw, sh)
+          const sCtx = smallCanvas.getContext('2d')
+          sCtx.drawImage(img, 0, 0, sw, sh)
+          const imageData = sCtx.getImageData(0, 0, sw, sh)
+          const scaledPadding = Math.round(padding * scale)
+          const rawRegions = findObjects(imageData, scaledPadding)
+          regions = rawRegions.map(r => ({
+            x: Math.round(r.x / scale),
+            y: Math.round(r.y / scale),
+            w: Math.min(imgWidth - Math.round(r.x / scale), Math.round(r.w / scale)),
+            h: Math.min(imgHeight - Math.round(r.y / scale), Math.round(r.h / scale)),
+          })).filter(r => r.w > 0 && r.h > 0)
+        } else {
+          const cellW = imgWidth / cols
+          const cellH = imgHeight / rows
+          regions = []
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const x = Math.round(c * cellW)
+              const y = Math.round(r * cellH)
+              const w = Math.round((c + 1) * cellW) - x
+              const h = Math.round((r + 1) * cellH) - y
+              regions.push({ x, y, w, h })
+            }
+          }
+        }
+
+        const crops = await Promise.all(regions.map(async (region) => {
+          const cropCanvas = new OffscreenCanvas(Math.max(1, region.w), Math.max(1, region.h))
+          const cropCtx = cropCanvas.getContext('2d')
+          cropCtx.drawImage(fullCanvas, region.x, region.y, region.w, region.h, 0, 0, region.w, region.h)
+          const pngBlob = await cropCanvas.convertToBlob({ type: 'image/png' })
+          const buf = await pngBlob.arrayBuffer()
+          return bytesToBase64(new Uint8Array(buf))
+        }))
+
+        parent.postMessage({
+          pluginMessage: { type: 'crops-ready', crops, regions, imageWidth: imgWidth, imageHeight: imgHeight },
+        }, '*')
+      } catch (err) {
+        parent.postMessage({
+          pluginMessage: { type: 'crops-ready', crops: [], regions: [], imageWidth: 1, imageHeight: 1 },
+        }, '*')
+      }
+    })
+
+    window.onmessage = (event) => {
+      const msg = event.data && event.data.pluginMessage
+      if (!msg) return
+      if (msg.type === 'params-change') { setPanelParams(msg.params); return }
+    }
+
+    window.addEventListener('message', (event) => {
+      const msg = event.data && event.data.pluginMessage
+      if (!msg || msg.type !== 'action-state' || !msg.actions) return
+      const a = msg.actions['split']
+      const button = document.getElementById('action-split')
+      if (a && button) {
+        if (a.enabled === false) button.setAttribute('disabled', '')
+        else button.removeAttribute('disabled')
+        if (typeof a.label === 'string') button.textContent = a.label
+      }
+      const statusEl = document.getElementById('status-split')
+      if (a && statusEl && typeof a.status === 'string') statusEl.textContent = a.status
+    })
+  </script>
+</body>
+</html>
